@@ -6,7 +6,11 @@ import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://claudiomondillo.com"),
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL ??
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` :
+    "https://claudio-portfolio-ten.vercel.app"
+  ),
   title: {
     default: "Claudio Mondillo – Senior Integration & AI Engineer",
     template: "%s | Claudio Mondillo",

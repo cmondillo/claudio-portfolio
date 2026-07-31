@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Mail } from "lucide-react";
 import { GitHubIcon, LinkedInIcon } from "@/components/icons/SocialIcons";
+import { ContactForm } from "@/components/ContactForm";
 
 export const metadata: Metadata = {
   title: "Kontakt",
@@ -53,67 +54,7 @@ export default function ContactPage() {
           {/* Right — Contact Form */}
           <div className="bg-surface border border-border rounded-2xl p-8">
             <h2 className="text-xl font-bold text-zinc-100 mb-6">Nachricht senden</h2>
-            <form
-              action="https://formspree.io/f/placeholder"
-              method="POST"
-              className="space-y-5"
-            >
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="name" className="block text-zinc-400 text-sm mb-2">Name</label>
-                  <input
-                    id="name"
-                    name="name"
-                    type="text"
-                    required
-                    placeholder="Max Muster"
-                    className="w-full bg-zinc-800/50 border border-zinc-700 hover:border-zinc-600 focus:border-accent rounded-lg px-4 py-3 text-zinc-100 placeholder-zinc-600 text-sm outline-none transition-colors"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="email" className="block text-zinc-400 text-sm mb-2">E-Mail</label>
-                  <input
-                    id="email"
-                    name="email"
-                    type="email"
-                    required
-                    placeholder="max@beispiel.ch"
-                    className="w-full bg-zinc-800/50 border border-zinc-700 hover:border-zinc-600 focus:border-accent rounded-lg px-4 py-3 text-zinc-100 placeholder-zinc-600 text-sm outline-none transition-colors"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="subject" className="block text-zinc-400 text-sm mb-2">Betreff</label>
-                <input
-                  id="subject"
-                  name="subject"
-                  type="text"
-                  placeholder="Enterprise Integration · Azure · AI · Blockchain"
-                  className="w-full bg-zinc-800/50 border border-zinc-700 hover:border-zinc-600 focus:border-accent rounded-lg px-4 py-3 text-zinc-100 placeholder-zinc-600 text-sm outline-none transition-colors"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="message" className="block text-zinc-400 text-sm mb-2">Nachricht</label>
-                <textarea
-                  id="message"
-                  name="message"
-                  required
-                  rows={5}
-                  placeholder="Beschreibe dein Projekt oder deine Frage..."
-                  className="w-full bg-zinc-800/50 border border-zinc-700 hover:border-zinc-600 focus:border-accent rounded-lg px-4 py-3 text-zinc-100 placeholder-zinc-600 text-sm outline-none transition-colors resize-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-accent hover:bg-accent-dim text-white font-medium py-3 px-6 rounded-lg transition-colors duration-200 flex items-center justify-center gap-2"
-              >
-                <Mail size={16} />
-                Nachricht senden
-              </button>
-            </form>
+            <ContactForm />
           </div>
         </div>
       </div>

@@ -2,7 +2,9 @@ import type { MetadataRoute } from "next";
 import { projects } from "@/lib/projects";
 import { getAllPosts } from "@/lib/blog";
 
-const BASE = "https://claudiomondillo.com";
+const BASE =
+  process.env.NEXT_PUBLIC_SITE_URL ??
+  (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "https://claudio-portfolio-ten.vercel.app");
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const posts = getAllPosts();
