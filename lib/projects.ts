@@ -31,7 +31,7 @@ export const projects: Project[] = [
       de: "Produktionsreife Plattform, die täglich tausende EPCIS-Events über mehrere Mandanten verarbeitet – mit vollständiger Auditierbarkeit, Echtzeit-Alerting und Zero-Downtime-Deployment.",
       en: "Production-ready platform processing thousands of EPCIS events daily across multiple tenants – with full auditability, real-time alerting, and zero-downtime deployments.",
     },
-    githubUrl: "https://github.com/cmondillo",
+    githubUrl: "https://github.com/cmondillo/epcis-platform",
   },
   {
     slug: "retail-integration-hub",
@@ -63,7 +63,7 @@ export const projects: Project[] = [
       de: "Vollautomatisierter Datenfluss zwischen SAP, zwei ERP-Systemen und externen Partnern. Deployment-Zeit von Tagen auf Minuten reduziert. Routing-Änderungen ohne Code-Deployments möglich.",
       en: "Fully automated data flow between SAP, two ERP systems, and external partners. Deployment time reduced from days to minutes. Routing changes possible without code deployments.",
     },
-    githubUrl: "https://github.com/cmondillo",
+    githubUrl: "https://github.com/cmondillo/enterprise-integration-hub",
   },
   {
     slug: "azure-hybrid-integration",
@@ -95,7 +95,7 @@ export const projects: Project[] = [
       de: "Skalierbare, event-driven Architektur mit 99.9% Uptime. Neue Integrationen in Tagen statt Wochen. Vollständige Auditierbarkeit aller Nachrichten.",
       en: "Scalable, event-driven architecture with 99.9% uptime. New integrations in days instead of weeks. Full auditability of all messages.",
     },
-    githubUrl: "https://github.com/cmondillo",
+    githubUrl: "https://github.com/cmondillo/azure-hybrid-integration",
   },
   {
     slug: "erp-cicd-pipeline",
@@ -127,7 +127,7 @@ export const projects: Project[] = [
       de: "Deployment-Risiko auf null reduziert. Fully reproducible releases. Rollbacks in unter 5 Minuten. Team-Vertrauen in den Deployment-Prozess signifikant gestiegen.",
       en: "Deployment risk reduced to zero. Fully reproducible releases. Rollbacks in under 5 minutes. Team confidence in the release process significantly increased.",
     },
-    githubUrl: "https://github.com/cmondillo",
+    githubUrl: "https://github.com/cmondillo/erp-cicd-pipeline",
   },
   {
     slug: "ai-document-agent",
@@ -159,7 +159,7 @@ export const projects: Project[] = [
       de: "Verarbeitungszeit pro Dokument von Minuten auf Sekunden reduziert. Präzision über 95%. Vollständig auditierbar und GDPR-konform.",
       en: "Processing time per document reduced from minutes to seconds. Precision above 95%. Fully auditable and GDPR-compliant.",
     },
-    githubUrl: "https://github.com/cmondillo",
+    githubUrl: "https://github.com/cmondillo/ai-document-agent",
   },
   {
     slug: "smart-contract-platform",
@@ -191,7 +191,7 @@ export const projects: Project[] = [
       de: "Produktionsreife Contracts mit 100% Test-Coverage. Sicherheitsaudit bestanden. Deployment auf Ethereum Mainnet und L2s.",
       en: "Production-ready contracts with 100% test coverage. Security audit passed. Deployed on Ethereum mainnet and L2s.",
     },
-    githubUrl: "https://github.com/cmondillo",
+    githubUrl: "https://github.com/cmondillo/smart-contract-platform",
   },
 ];
 
