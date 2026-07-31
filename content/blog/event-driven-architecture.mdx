@@ -1,0 +1,197 @@
+---
+title: "Event-Driven Architecture: Wann sie hilft – und wann nicht"
+titleEn: "Event-Driven Architecture: When It Helps – And When It Doesn't"
+date: "2026-03-01"
+readingTime: 10
+tags: ["Architecture", "Events", "Azure Service Bus", "Design"]
+excerpt: "Events sind kein Allheilmittel. Aber für die richtigen Probleme sind sie die eleganteste Lösung. Ein ehrlicher Vergleich."
+excerptEn: "Events aren't a silver bullet. But for the right problems, they're the most elegant solution. An honest comparison."
+---
+
+# Event-Driven Architecture: Wann sie hilft – und wann nicht
+
+Jedes neue Architektur-Pattern kommt mit einer Welle der Begeisterung. Event-Driven Architecture (EDA) ist seit Jahren eine solche Welle – zu Recht. Aber wie jede Welle trägt sie auch Dinge mit sich, die besser am Strand geblieben wären.
+
+Dieser Artikel erklärt, wann EDA die richtige Wahl ist – und wann du besser bei REST bleibst.
+
+---
+
+## Was ein Event eigentlich ist
+
+Ein Event ist eine **Tatsache**, kein Befehl.
+
+<CompareTable
+  left="Befehl (Command)"
+  right="Event (Fact)"
+  rows={[
+    ['"Verarbeite diese Bestellung"', '"Bestellung wurde aufgegeben" (OrderPlaced)'],
+    ['Erwartung einer Reaktion', 'Keine Erwartung – wer reagiert, entscheidet selbst'],
+    ['Synchron oder explizit async', 'Inhärent asynchron'],
+    ['Sender kennt Empfänger', 'Sender kennt Empfänger nicht'],
+    ['Fehler gehört zum Sender', 'Fehler liegt beim Consumer'],
+  ]}
+/>
+
+Das klingt subtil, ist aber architektonisch fundamental. Ein Befehl sagt einem anderen System, was es tun soll. Ein Event teilt mit, was passiert ist – und andere Systeme können reagieren oder nicht.
+
+---
+
+## Das klassische Problem: Starke Kopplung
+
+Stell dir vor, ein Bestellsystem muss nach einer erfolgreichen Bestellung:
+
+1. Den Lagerbestand aktualisieren
+2. Eine Bestätigungs-Email senden
+3. Die Buchhaltung benachrichtigen
+4. Einen Versandauftrag erstellen
+
+```
+// Gekoppelte Version (typisch)
+class OrderService {
+  void placeOrder(Order order) {
+    saveOrder(order);
+    inventoryService.decrease(order.items);    // Was wenn das fehlschlägt?
+    emailService.sendConfirmation(order);       // Oder das?
+    accountingService.createEntry(order);       // Oder das?
+    shippingService.createShipment(order);      // Oder das?
+  }
+}
+```
+
+Wenn `emailService` down ist, schlägt die gesamte Bestellverarbeitung fehl. Das ist eine Design-Entscheidung – eine schlechte.
+
+---
+
+## Die Event-Driven Lösung
+
+<Flow steps={["OrderService", "OrderPlaced Event", "Service Bus", "Inventory Consumer", "Email Consumer", "Accounting Consumer", "Shipping Consumer"]} />
+
+```
+// Event-Driven Version
+class OrderService {
+  void placeOrder(Order order) {
+    saveOrder(order);
+    eventBus.publish(new OrderPlaced(order));  // Das ist alles.
+  }
+}
+
+// Jeder Consumer ist unabhängig
+class EmailConsumer {
+  @Subscribe(OrderPlaced.class)
+  void onOrderPlaced(OrderPlaced event) {
+    emailService.sendConfirmation(event.order);
+  }
+}
+```
+
+Jetzt kann der Email-Service down sein, ohne die Bestellverarbeitung zu stören. Er wird die Email senden, sobald er wieder verfügbar ist.
+
+---
+
+## Wann EDA die richtige Wahl ist
+
+**✅ Nutze Events wenn:**
+
+- **Mehrere Systeme auf dasselbe Ereignis reagieren müssen** – klassischer EDA-Anwendungsfall
+- **Die Reaktionen unabhängig sein müssen** – Fehler in einem Consumer sollen andere nicht beeinflussen
+- **Du Audit-Trails brauchst** – jedes Event ist von Natur aus ein Protokoll
+- **Systeme asynchron reagieren dürfen** – der User muss nicht auf alle Reaktionen warten
+- **Du in Zukunft neue Consumer hinzufügen willst** – ohne bestehenden Code zu ändern
+
+**❌ Nutze REST/RPC wenn:**
+
+- **Du eine synchrone Antwort brauchst** – "Ist dieser Lagerbestand verfügbar?" muss sofort beantwortet werden
+- **Das System klein und einfach ist** – EDA bringt Overhead, der sich nur bei Komplexität lohnt
+- **Datenkonsistenz kritisch und sofort nötig ist** – eventual consistency ist nicht immer akzeptabel
+- **Das Team neu mit EDA ist und der Deadline naht** – EDA richtig zu machen braucht Zeit
+
+<Callout type="warning">
+**Häufiger Fehler:** Alles auf Events umstellen, weil es modern klingt. Ein Login-Check ("Darf dieser User das?") sollte kein Event sein. Eine Passwort-Änderung ("User hat Passwort geändert") kann ein Event sein.
+</Callout>
+
+---
+
+## Event-Design: Was in einen Event gehört
+
+Ein guter Event ist selbstbeschreibend und braucht keine weiteren Daten-Abfragen.
+
+```json
+// ❌ Schlechter Event – zu wenig Kontext
+{
+  "type": "OrderPlaced",
+  "orderId": "12345"
+}
+// Consumer muss jetzt noch mal die Order-API anrufen. Warum dann überhaupt Event?
+
+// ✅ Guter Event – Consumer kann direkt reagieren
+{
+  "type": "OrderPlaced",
+  "orderId": "12345",
+  "customerId": "C789",
+  "customerEmail": "max@beispiel.ch",
+  "items": [
+    { "sku": "PROD-001", "quantity": 2, "price": 29.90 }
+  ],
+  "totalAmount": 59.80,
+  "currency": "CHF",
+  "placedAt": "2026-03-01T14:23:00Z",
+  "correlationId": "req-abc-123"
+}
+```
+
+**Pflichtfelder für jeden Event:**
+- Eindeutige Event-ID
+- Timestamp
+- Correlation-ID (für Tracing über Systemgrenzen)
+- Schema-Version (für Änderungen im Laufe der Zeit)
+
+---
+
+## Eventual Consistency: Das, worüber keiner spricht
+
+EDA bedeutet, dass Daten kurzzeitig inkonsistent sein können. Das ist kein Bug – das ist ein Design-Merkmal. Aber es muss bewusst entschieden werden.
+
+```
+Szenario: User gibt Bestellung auf
+
+T+0ms:   Bestellung gespeichert → OrderPlaced Event published
+T+50ms:  Email-Consumer verarbeitet → Email wird gesendet
+T+200ms: Inventory-Consumer verarbeitet → Lager aktualisiert
+
+Frage: Was zeigt der User-Screen bei T+100ms?
+Antwort: Bestellung "aufgegeben" aber Lager noch nicht aktualisiert.
+```
+
+Das ist okay – wenn es bewusst so designed wurde. Es ist nicht okay, wenn die Businesslogik davon ausgeht, dass alles synchron passiert.
+
+---
+
+## Azure Service Bus: Das Rückgrat
+
+Azure Service Bus ist der Standard für EDA in Azure. Die wichtigsten Konzepte:
+
+| Konzept | Verwendung |
+|---------|------------|
+| Queue | Ein Consumer, garantierte Reihenfolge |
+| Topic + Subscription | Mehrere Consumer, jeder bekommt alle Events |
+| Dead Letter Queue | Events, die nach N Retries nicht verarbeitet werden konnten |
+| Session | Ordered Processing für zusammengehörige Events |
+| Peek-Lock | Atomare Verarbeitung – kein Verlust bei Absturz |
+
+```json
+// Service Bus Topic Subscription mit Filter
+{
+  "subscriptionName": "EmailConsumer",
+  "filter": {
+    "sqlExpression": "EventType = 'OrderPlaced' AND Channel = 'Online'"
+  }
+}
+```
+
+---
+
+## Fazit: Events für Entkopplung, REST für Antworten
+
+Die beste Architektur mischt beide Paradigmen bewusst. Synchrone REST-Calls für Abfragen und sofortige Antworten. Events für Zustandsänderungen, die andere interessieren könnten.
+
+**Der Test für einen Event:** "Würde es irgendjemanden interessieren, dass das passiert ist?" – Wenn ja, ist es ein guter Event-Kandidat.

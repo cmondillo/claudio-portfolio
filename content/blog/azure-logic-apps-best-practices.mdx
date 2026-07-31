@@ -4,31 +4,51 @@ titleEn: "Azure Logic Apps: Best Practices for Enterprise Integration"
 date: "2026-01-15"
 readingTime: 8
 tags: ["Azure", "Logic Apps", "Integration"]
-excerpt: "Wie du Logic Apps in komplexen Unternehmensumgebungen sicher, skalierbar und wartbar einsetzt."
-excerptEn: "How to use Logic Apps securely, scalably, and maintainably in complex enterprise environments."
+excerpt: "Logic Apps sind mächtig – aber einfach falsch einzusetzen. Diese Patterns kommen aus echter Enterprise-Praxis."
+excerptEn: "Logic Apps are powerful – but easy to misuse. These patterns come from real enterprise projects."
 ---
 
 # Azure Logic Apps: Best Practices für Enterprise-Integration
 
-Azure Logic Apps sind ein mächtiges Werkzeug für Unternehmensintegrationen – aber wie jedes Werkzeug können sie falsch eingesetzt werden. Nach Jahren in Enterprise-Projekten habe ich die Muster gesammelt, die zuverlässig funktionieren.
+Azure Logic Apps sind verlockend. Drag-and-Drop, hunderte Konnektoren, kein Code nötig. In der Praxis sehen integrations nach 6 Monaten ohne klare Regeln jedoch aus wie Spaghetti. Diese Best Practices kommen aus realen Enterprise-Projekten.
 
-## 1. Niemals Business-Logik in Logic Apps
+<Callout type="tip">
+**TL;DR:** Logic Apps orchestrieren. Azure Functions transformieren. Service Bus entkoppelt. Lass kein System direkt mit einem anderen sprechen.
+</Callout>
 
-Logic Apps sind Orchestratoren, keine Anwendungen. Komplexe Transformationen, Validierungen oder Entscheidungslogik gehören in Azure Functions oder eigene Services.
+---
 
-**Falsch:**
-- XSLT-Transformationen direkt im Logic App
-- Komplexe Bedingungslogik mit verschachtelten Conditions
-- Direkte Datenbankzugriffe
+## 1. Logic Apps sind Dirigenten – keine Entwickler
 
-**Richtig:**
-- Logic App ruft Azure Function auf für Transformation
-- Klare Schnittstellen zwischen Orchestrierung und Logik
-- Logic App kennt nur: Trigger → Orchestrierung → Ziel
+Der häufigste Fehler: Business-Logik direkt in Logic Apps implementieren.
 
-## 2. Service Bus als Backbone, nicht als Ausnahme
+<CompareTable
+  left="❌ Falsch"
+  right="✅ Richtig"
+  rows={[
+    ["XSLT-Transformation direkt im Logic App", "Azure Function transformiert, Logic App ruft sie auf"],
+    ["Verschachtelte Conditions für Entscheidungslogik", "Function gibt einfaches Ergebnis zurück"],
+    ["Direkte SQL-Abfragen aus Logic App", "API-Schicht zwischen Logic App und Datenbank"],
+    ["Komplexe JSON-Manipulationen mit Expressions", "Function verarbeitet, gibt sauberes Objekt zurück"],
+  ]}
+/>
 
-Synchrone HTTP-Aufrufe zwischen Systemen sind fragil. Azure Service Bus entkoppelt Sender und Empfänger – bei erhöhter Last, Ausfällen und Retries.
+**Die Faustregel:** Wenn eine Logic App-Aktion mehr als 3 Zeilen Code oder 2 verschachtelte Conditions hat, gehört sie in eine Function.
+
+---
+
+## 2. Die richtige Architektur: Event-driven mit Service Bus
+
+Synchrone HTTP-Calls zwischen Systemen sind das Sorgenkind jeder Integration. System A ruft System B auf – wenn B down ist, scheitert A. Wenn B langsam ist, wartet A.
+
+<Flow steps={["Logic App Trigger", "Service Bus Queue", "Consumer Function", "Ziel-System"]} />
+
+Mit Azure Service Bus als Backbone:
+
+- **Guaranteed Delivery** – Nachrichten gehen nicht verloren, auch wenn der Consumer kurz nicht verfügbar ist
+- **Retry-Logik** – automatische Wiederholung bei Fehlern, Dead Letter Queue für dauerhafte Fehler
+- **Decoupling** – Sender und Empfänger kennen sich nicht, können unabhängig skalieren
+- **Peek-Lock** – atomare Verarbeitung, keine doppelten Nachrichten
 
 ```json
 {
@@ -38,56 +58,136 @@ Synchrone HTTP-Aufrufe zwischen Systemen sind fragil. Azure Service Bus entkoppe
       "connection": { "name": "@parameters('$connections')['servicebus']" }
     },
     "method": "post",
-    "path": "/orders/messages",
-    "body": { "ContentData": "@{base64(triggerBody())}" }
+    "path": "/@{encodeURIComponent('orders')}/messages",
+    "body": {
+      "ContentData": "@{base64(body('Parse_Order'))}",
+      "ContentType": "application/json",
+      "SessionId": "@{triggerBody()?['OrderId']}"
+    }
   }
 }
 ```
 
-## 3. Idempotenz erzwingen
+---
 
-Logic Apps können Nachrichten mehrfach verarbeiten. Jede Aktion muss idempotent sein.
+## 3. Error Handling ist keine Kür – es ist Pflicht
 
-- Primärschlüssel oder Correlation-ID in jeder Nachricht
-- Ziel-System prüft vor Verarbeitung: "Wurde diese Nachricht schon verarbeitet?"
-- Datenbank-Upsert statt Insert
+Ohne explizites Error Handling hört eine fehlgeschlagene Integration einfach auf. Kein Alert. Kein Retry. Keine Spur.
 
-## 4. Error Handling ist Pflicht, nicht Option
+```
+Scope: Process_Order
+  ├── Transform_Order (Azure Function)
+  ├── Save_To_Database (SQL Connector)
+  └── Send_Confirmation (Service Bus)
+
+runAfter: Process_Order → Failed / TimedOut / Skipped
+  ├── Log_Error_To_AppInsights
+  ├── Send_Alert_To_Teams
+  └── Move_To_Dead_Letter_Queue
+```
+
+Jeder kritische Scope braucht einen `runAfter`-Branch mit drei Aktionen:
+
+1. **Alerting** – Teams-Nachricht, Email oder PagerDuty
+2. **Structured Logging** – mit Correlation-ID, OrderId, Timestamp
+3. **Dead Letter Queue** – für manuelles Retry oder Analyse
+
+<Callout type="warning">
+Vergiss nie den Scope um zusammengehörige Aktionen zu gruppieren. Ohne Scope kann `runAfter` nur auf einzelne Aktionen reagieren – das führt zu unvollständigen Fehlerbehandlungen bei parallelen Branches.
+</Callout>
+
+---
+
+## 4. Idempotenz – weil Nachrichten mehrfach kommen können
+
+Logic Apps können bei Timeouts Nachrichten mehrfach verarbeiten. Dein Ziel-System muss das verkraften.
+
+Das bedeutet: Jede Nachricht braucht eine eindeutige ID, und jede Verarbeitung muss prüfen: "Hab ich das schon gemacht?"
+
+```sql
+-- Idempotenz-Check in SQL
+IF NOT EXISTS (
+    SELECT 1 FROM ProcessedEvents WHERE EventId = @EventId
+)
+BEGIN
+    -- Verarbeitung durchführen
+    INSERT INTO Orders (...) VALUES (...)
+    
+    -- Als verarbeitet markieren
+    INSERT INTO ProcessedEvents (EventId, ProcessedAt) 
+    VALUES (@EventId, GETUTCDATE())
+END
+```
+
+Für externe Systeme, die keine natürliche ID haben: **Inhalts-Hash** als Deduplizierungsschlüssel.
+
+---
+
+## 5. Umgebungen sauber trennen
+
+Niemals Verbindungsstrings oder Secrets hardcoden. Die richtige Struktur:
+
+<Flow steps={["Key Vault", "Integration Account", "App Settings", "Logic App Parameters"]} />
 
 ```json
+// parameters.json pro Environment
 {
-  "runAfter": {
-    "Transform_Order": ["Failed", "TimedOut"]
-  },
-  "type": "Scope",
-  "actions": {
-    "Send_Error_Alert": { ... },
-    "Log_To_Dead_Letter": { ... }
+  "$schema": "...",
+  "parameters": {
+    "ServiceBus_ConnectionString": {
+      "value": "@Microsoft.KeyVault(SecretUri=https://kv-prod.vault.azure.net/secrets/sb-conn)"
+    },
+    "SQL_Server": {
+      "value": "prod-sql.database.windows.net"
+    }
   }
 }
 ```
 
-Jeder kritische Schritt braucht einen Fehlerbehandlungs-Branch mit:
-- Alerting (Email, Teams, PagerDuty)
-- Dead Letter Queue für Retry
-- Strukturiertes Logging
+Mit diesem Ansatz können DEV, TEST und PROD mit exakt denselben Logic App-Templates deployt werden – nur mit anderen Parameterdateien.
 
-## 5. Umgebungsvariablen und Key Vault
+---
 
-Keine Verbindungszeichenfolgen oder Secrets im Logic App. Immer:
+## 6. Monitoring von Anfang an einbauen
 
-1. Azure Key Vault für Secrets
-2. Integration Account Parameters für Umgebungswerte
-3. API Connections für Service-Authentifizierung
+Tracking-Daten in Application Insights sind nicht optional:
 
-## 6. Monitoring von Anfang an
+```json
+// Track Custom Event in Logic App
+{
+  "type": "Http",
+  "inputs": {
+    "method": "POST",
+    "uri": "https://dc.services.visualstudio.com/v2/track",
+    "body": {
+      "name": "Microsoft.ApplicationInsights.Event",
+      "data": {
+        "baseType": "EventData",
+        "baseData": {
+          "name": "OrderProcessed",
+          "properties": {
+            "OrderId": "@{triggerBody()?['OrderId']}",
+            "CustomerId": "@{triggerBody()?['CustomerId']}",
+            "Duration": "@{outputs('Process_Order')?['headers']?['x-ms-duration']}",
+            "Environment": "@{parameters('Environment')}"
+          }
+        }
+      }
+    }
+  }
+}
+```
 
-Application Insights sollte von Tag 1 eingebunden sein:
+**Pflicht-Properties für jede Nachricht:**
+- `CorrelationId` – über alle beteiligten Systeme hinweg
+- `BusinessEntityId` – OrderId, CustomerId, etc.
+- `ProcessingStep` – welcher Schritt gerade passiert
+- `Environment` – DEV / TEST / PROD
 
-- Correlation-IDs durch alle Nachrichten ziehen
-- Strukturierte Logs mit Kontext (OrderId, CustomerId, etc.)
-- Alerts für Failure-Rate über Schwellenwert
+---
 
-## Fazit
+## Fazit: Logic Apps als Dirigenten
 
-Logic Apps sind dann am stärksten, wenn sie das tun, was sie können: Orchestrieren. Komplexität auslagern, Fehler behandeln, Observability einbauen – das sind die drei Säulen, die Enterprise-Integration zuverlässig machen.
+Die stärksten Logic Apps-Implementierungen sind die einfachsten. Orchestrierung hier, Logik dort, Messaging dazwischen. Die Integration wird wartbar, wenn die Verantwortlichkeiten klar getrennt sind.
+
+**Der Test:** Kannst du einem neuen Entwickler die Logic App in 5 Minuten erklären? Wenn nicht, ist zu viel Logik drin.

@@ -1,0 +1,341 @@
+---
+title: "Smart Contract Security: Die 6 gefährlichsten Fehler"
+titleEn: "Smart Contract Security: The 6 Most Dangerous Mistakes"
+date: "2026-05-05"
+readingTime: 11
+tags: ["Solidity", "Security", "Blockchain", "Smart Contracts"]
+excerpt: "Smart Contracts können nicht gepatcht werden. Ein einziger Bug kann Millionen kosten. Diese 6 Fehler sind die häufigsten – und vermeidbarsten."
+excerptEn: "Smart contracts can't be patched. A single bug can cost millions. These 6 mistakes are the most common – and most avoidable."
+---
+
+# Smart Contract Security: Die 6 gefährlichsten Fehler
+
+Im März 2016 wurde The DAO für 60 Millionen Dollar gehackt. Im August 2021 verlor Poly Network 610 Millionen Dollar durch einen einzigen Fehler in der Zugriffslogik. Im November 2022 kollabierte FTX – nicht durch einen Smart Contract Bug, aber durch fehlendes Vertrauen in Code, dem niemand traute.
+
+Smart Contracts sind unveränderbar. Es gibt kein "quick fix", kein Hotfix-Deployment, keine Nachbesserung. Was deployed ist, bleibt.
+
+<Callout type="important">
+Dieser Artikel ersetzt kein professionelles Audit. Jeder Smart Contract mit echtem Wert sollte von einer Sicherheitsfirma (Trail of Bits, OpenZeppelin, Halborn, etc.) geprüft werden. Das hier sind die Grundlagen.
+</Callout>
+
+---
+
+## Fehler 1: Reentrancy
+
+Reentrancy ist der Klassiker. The DAO-Hack war Reentrancy. Viele Hacks danach auch.
+
+**Das Problem:** Ein Vertrag sendet ETH an eine externe Adresse. Diese Adresse ist ein Vertrag, der `receive()` implementiert und den ursprünglichen Vertrag wieder aufruft – bevor der State aktualisiert wurde.
+
+```solidity
+// ❌ VERWUNDBAR
+contract VulnerableBank {
+    mapping(address => uint256) public balances;
+
+    function withdraw(uint256 amount) external {
+        require(balances[msg.sender] >= amount, "Insufficient");
+        
+        // 1. ETH senden
+        (bool success, ) = msg.sender.call{value: amount}("");
+        require(success, "Transfer failed");
+        
+        // 2. Balance aktualisieren – ABER msg.sender konnte schon wieder aufrufen!
+        balances[msg.sender] -= amount;
+    }
+}
+```
+
+**Der Angriff:**
+```
+Angreifer.attack() → Bank.withdraw(1 ETH)
+  Bank sendet 1 ETH → Angreifer.receive()
+    Angreifer ruft Bank.withdraw(1 ETH) erneut auf
+      Bank sendet 1 ETH → Angreifer.receive()
+        ... (wiederholt bis Bank leer)
+      Bank aktualisiert Balance auf -1 ETH
+    Bank aktualisiert Balance auf 0 ETH
+  Bank aktualisiert Balance auf 1 ETH (zu spät)
+```
+
+**Die Lösung: Checks-Effects-Interactions Pattern**
+
+```solidity
+// ✅ SICHER: Checks-Effects-Interactions
+contract SecureBank {
+    mapping(address => uint256) public balances;
+
+    function withdraw(uint256 amount) external {
+        // 1. CHECK: Validierung
+        require(balances[msg.sender] >= amount, "Insufficient");
+        
+        // 2. EFFECT: State-Änderung ZUERST
+        balances[msg.sender] -= amount;
+        
+        // 3. INTERACTION: Externe Calls ZULETZT
+        (bool success, ) = msg.sender.call{value: amount}("");
+        require(success, "Transfer failed");
+    }
+}
+```
+
+Oder noch sicherer mit `ReentrancyGuard` von OpenZeppelin:
+
+```solidity
+import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
+contract SecureBank is ReentrancyGuard {
+    function withdraw(uint256 amount) external nonReentrant {
+        // nonReentrant verhindert Wiedereintritte automatisch
+    }
+}
+```
+
+---
+
+## Fehler 2: Zugriffssteuerung fehlt oder ist falsch
+
+Poly Network 2021: 610 Millionen Dollar. Der Angreifer konnte eine Funktion aufrufen, die eigentlich nur intern erreichbar sein sollte. Die Zugriffskontrolle fehlte.
+
+```solidity
+// ❌ VERWUNDBAR: Jeder kann das aufrufen
+function setOwner(address newOwner) external {
+    owner = newOwner; // Kein onlyOwner!
+}
+
+// ❌ AUCH VERWUNDBAR: tx.origin statt msg.sender
+function withdraw() external {
+    require(tx.origin == owner, "Not owner");
+    // tx.origin ist der ursprüngliche Sender der Transaktion
+    // Ein Angreifer kann über einen Zwischen-Vertrag angreifen
+}
+```
+
+**Die Lösung:**
+
+```solidity
+import "@openzeppelin/contracts/access/AccessControl.sol";
+
+contract SecureContract is AccessControl {
+    bytes32 public constant ADMIN_ROLE = keccak256("ADMIN_ROLE");
+    bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
+
+    constructor() {
+        _grantRole(DEFAULT_ADMIN_ROLE, msg.sender);
+        _grantRole(ADMIN_ROLE, msg.sender);
+    }
+
+    // Nur ADMIN_ROLE kann das
+    function sensitiveAction() external onlyRole(ADMIN_ROLE) {
+        // ...
+    }
+
+    // Niemals tx.origin für Auth nutzen
+    // Immer msg.sender
+}
+```
+
+---
+
+## Fehler 3: Integer Overflow/Underflow
+
+Vor Solidity 0.8.0 musste man `SafeMath` explizit nutzen. Heute prüft Solidity automatisch. Aber `unchecked`-Blöcke (für Gas-Optimierung) deaktivieren diese Prüfungen wieder.
+
+```solidity
+// ❌ VERWUNDBAR in unchecked Block
+function dangerousAdd(uint256 a, uint256 b) external pure returns (uint256) {
+    unchecked {
+        return a + b; // Overflow möglich! 
+        // uint256 max + 1 = 0
+    }
+}
+
+// ✅ SICHER: unchecked nur wenn Overflow mathematisch unmöglich ist
+function safeIncrement(uint256 i) external pure returns (uint256) {
+    unchecked {
+        return i + 1; // OK wenn i < type(uint256).max garantiert ist
+    }
+}
+
+// Für Multiplikation: OpenZeppelin Math.mulDiv nutzen
+import "@openzeppelin/contracts/utils/math/Math.sol";
+
+uint256 result = Math.mulDiv(price, quantity, 1e18); // Overflow-sicher
+```
+
+---
+
+## Fehler 4: Oracle-Manipulation / Spot-Preis als Wahrheit
+
+DeFi-Protokolle, die Token-Preise direkt aus einem DEX-Pool lesen (Spot-Preis), sind anfällig für Flash-Loan-Angriffe.
+
+```
+Angreifer:
+1. Flash Loan: 1.000.000 USDC leihen (kein Collateral nötig)
+2. Pool manipulieren: USDC → ETH (Preis von ETH steigt stark)
+3. Opfer-Protokoll denkt ETH ist sehr wertvoll (liest Spot-Preis)
+4. Angreifer nutzt überbewertetes ETH als Collateral
+5. Mehr leihen als Collateral wert
+6. Flash Loan zurückzahlen
+7. Gewinn einstreichen
+```
+
+**Die Lösung: TWAP und Chainlink**
+
+```solidity
+// ❌ VERWUNDBAR: Spot-Preis direkt aus Pool
+function getSpotPrice() external view returns (uint256) {
+    (uint112 reserve0, uint112 reserve1,) = uniswapPair.getReserves();
+    return uint256(reserve1) * 1e18 / uint256(reserve0);
+}
+
+// ✅ SICHER: Chainlink Price Feed
+import "@chainlink/contracts/src/v0.8/interfaces/AggregatorV3Interface.sol";
+
+contract SecurePricing {
+    AggregatorV3Interface immutable priceFeed;
+    uint256 constant STALENESS_THRESHOLD = 1 hours;
+
+    function getPrice() external view returns (uint256) {
+        (, int256 price, , uint256 updatedAt, ) = priceFeed.latestRoundData();
+        
+        require(price > 0, "Invalid price");
+        require(block.timestamp - updatedAt <= STALENESS_THRESHOLD, "Stale price");
+        
+        return uint256(price);
+    }
+}
+```
+
+---
+
+## Fehler 5: Signature Replay
+
+Ein User signiert eine Transaktion. Ein Angreifer fängt diese Signatur ab und verwendet sie mehrfach – oder auf einem anderen Contract/Chain.
+
+```solidity
+// ❌ VERWUNDBAR: Keine Nonce, keine Chain-ID-Prüfung
+function withdraw(address user, uint256 amount, bytes memory signature) external {
+    bytes32 hash = keccak256(abi.encodePacked(user, amount));
+    address signer = ECDSA.recover(hash, signature);
+    require(signer == user, "Invalid signature");
+    
+    // Kann beliebig oft aufgerufen werden!
+    _transfer(user, msg.sender, amount);
+}
+```
+
+**Die Lösung: EIP-712 mit Nonces und Chain-ID**
+
+```solidity
+import "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+
+contract SecureWithdraw is EIP712 {
+    mapping(address => uint256) public nonces;
+    
+    bytes32 private constant WITHDRAW_TYPEHASH = keccak256(
+        "Withdraw(address user,uint256 amount,uint256 nonce,uint256 deadline)"
+    );
+
+    function withdraw(
+        address user,
+        uint256 amount,
+        uint256 deadline,
+        bytes memory signature
+    ) external {
+        require(block.timestamp <= deadline, "Expired");
+        
+        bytes32 structHash = keccak256(abi.encode(
+            WITHDRAW_TYPEHASH,
+            user,
+            amount,
+            nonces[user]++, // Nonce wird verbraucht
+            deadline
+        ));
+        
+        bytes32 hash = _hashTypedDataV4(structHash); // Inkl. Chain-ID
+        address signer = ECDSA.recover(hash, signature);
+        require(signer == user, "Invalid signature");
+        
+        _transfer(user, msg.sender, amount);
+    }
+}
+```
+
+---
+
+## Fehler 6: Centralization & Admin Keys
+
+Ein Vertrag mit einem einzigen Admin-Key ist ein Single Point of Failure – technisch und trust-technisch.
+
+```solidity
+// ❌ RISKANT: Einziger Owner kann alles
+contract Dangerous is Ownable {
+    function drainFunds() external onlyOwner {
+        payable(owner()).transfer(address(this).balance);
+    }
+    
+    function upgradeImplementation(address newImpl) external onlyOwner {
+        // Owner kann Logik austauschen
+    }
+}
+```
+
+**Die Lösung: Multisig + Timelock**
+
+```solidity
+// ✅ SICHER: Multisig (Safe) + Timelock für kritische Aktionen
+import "@openzeppelin/contracts/governance/TimelockController.sol";
+
+// Deployment:
+// 1. TimelockController mit 48h Delay deployen
+// 2. Safe Multisig (3/5) als Proposer und Executor
+// 3. Contract-Owner = TimelockController
+
+// Ablauf für kritische Änderung:
+// T+0h:   Safe-Multisig schlägt Änderung vor
+// T+48h:  Community kann prüfen, Timelock läuft ab
+// T+48h+: Safe-Multisig führt aus (oder Cancel)
+```
+
+---
+
+## Audit-Checkliste vor dem Deployment
+
+```
+Reentrancy:
+  ✅ Checks-Effects-Interactions überall
+  ✅ ReentrancyGuard bei ETH-transfers
+  ✅ Keine externen Calls zwischen State-Änderungen
+
+Access Control:
+  ✅ Alle sensitiven Funktionen haben Role-Checks
+  ✅ Niemals tx.origin für Auth
+  ✅ Multisig für Admin-Funktionen
+
+Arithmetik:
+  ✅ unchecked nur wenn Overflow mathematisch ausgeschlossen
+  ✅ Math.mulDiv für Multiplikation/Division
+  ✅ Keine direkten Divisionen die 0 ergeben können
+
+Oracles:
+  ✅ Chainlink oder TWAP, kein Spot-Preis
+  ✅ Staleness-Check auf Price Feeds
+  ✅ Preis-Deviation-Check für große Abweichungen
+
+Signatures:
+  ✅ EIP-712 mit Chain-ID
+  ✅ Nonces für Replay-Schutz
+  ✅ Deadline für Expiry
+
+Deployment:
+  ✅ Foundry Tests mit 100% Branch Coverage
+  ✅ Fork-Tests gegen Mainnet
+  ✅ Externes Audit für >$100k TVL
+```
+
+---
+
+## Fazit: Paranoia ist angemessen
+
+Bei Smart Contracts ist ein gesundes Maß an Paranoia professionell. Jede Funktion, die ETH oder Token bewegt, ist ein potentielles Angriffsziel. Jede externe Interaktion ist eine Risikooberfläche.
+
+Der beste Schutz ist Einfachheit: Weniger Code, weniger Angriffsfläche. Was der Contract nicht kann, kann auch nicht missbraucht werden.
