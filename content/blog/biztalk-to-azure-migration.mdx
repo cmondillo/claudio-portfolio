@@ -1,0 +1,75 @@
+---
+title: "BizTalk zu Azure: Eine Migrations-Roadmap"
+titleEn: "BizTalk to Azure: A Migration Roadmap"
+date: "2026-02-08"
+readingTime: 12
+tags: ["BizTalk", "Azure", "Migration"]
+excerpt: "Von Legacy BizTalk Server zu Azure Integration Services – Strategie, Stolpersteine und Lessons Learned."
+excerptEn: "From legacy BizTalk Server to Azure Integration Services – strategy, pitfalls, and lessons learned."
+---
+
+# BizTalk zu Azure: Eine Migrations-Roadmap
+
+BizTalk Server ist nicht tot – er läuft in Tausenden von Unternehmen und verarbeitet täglich kritische Geschäftsprozesse. Aber die Migration zu Azure Integration Services ist für viele Unternehmen strategisch richtig. Dieser Artikel zeigt, wie man es strukturiert angeht.
+
+## Warum migrieren?
+
+BizTalk Server hat echte Vorteile: Robustheit, ausgereifte EDI-Unterstützung, starke SAP-Adapter. Aber:
+
+- Hohe Betriebskosten (Windows Server Lizenzen, SQL Server, Hardware)
+- Keine Cloud-native Skalierung
+- Skill-Shortage: Weniger BizTalk-Entwickler am Markt
+- Microsoft verschiebt Investitionen Richtung Azure
+
+## Das Azure-Äquivalent
+
+| BizTalk-Konzept | Azure-Äquivalent |
+|-----------------|-----------------|
+| Orchestrierung | Logic Apps |
+| Message Routing | Service Bus Topics + Subscriptions |
+| Transformationen (XSLT) | Azure Functions / XSLT in Logic Apps |
+| EDI/AS2 | Logic Apps Enterprise Edition |
+| BAM (Monitoring) | Application Insights |
+| BizTalk DB | Azure SQL / Cosmos DB |
+| Receive Locations | Logic App Triggers |
+| Send Ports | Logic App Actions |
+
+## Migrations-Strategie: Strangler Fig Pattern
+
+Nicht alles auf einmal migrieren. Das Strangler Fig Pattern:
+
+1. **Neue Integrationen** direkt in Azure implementieren
+2. **Bestehende** schrittweise migrieren, beginnend mit den einfachsten
+3. **Hybridphase** mit Azure Service Bus als Bridge zwischen BizTalk und Azure
+4. **Kritische EDI-Prozesse** als letztes migrieren
+
+```
+Phase 1:  BizTalk ←→ Service Bus ←→ Azure Logic Apps (Neue Flows)
+Phase 2:  BizTalk ←→ Service Bus ←→ Azure (Einfache Flows migriert)
+Phase 3:  (Nur BizTalk für EDI/AS2) ←→ Azure (Alles andere)
+Phase 4:  Alles in Azure
+```
+
+## Was du NICHT 1:1 übernehmen solltest
+
+BizTalk-Entwickler neigen dazu, BizTalk-Muster direkt in Azure nachzubauen. Das ist ein Fehler.
+
+**BizTalk-Muster:** Orchestration mit vielen Schritten, die über den Message Bus kommunizieren  
+**Azure-Muster:** Choreography mit Events auf dem Service Bus, autonome Consumer
+
+**BizTalk-Muster:** Transformationen direkt im Routing  
+**Azure-Muster:** Azure Functions für Transformationen, Logic Apps für Orchestrierung
+
+## Lessons Learned aus der Praxis
+
+1. **Unterschätze nicht den Betriebswechsel.** BizTalk-Operations-Teams kennen SQL Server und Windows Event Logs. Azure braucht Application Insights, ARM Templates, Azure DevOps.
+
+2. **EDI ist komplex.** Logic Apps Enterprise Edition kann EDI, aber die Konfiguration ist anders als in BizTalk. Plane doppelt so viel Zeit ein.
+
+3. **Secrets-Management von Tag 1.** In BizTalk waren SSO-Credentials und Verbindungsstrings im System versteckt. In Azure müssen sie sauber in Key Vault.
+
+4. **Teste mit Produktionsdaten-Volumen.** Logic Apps skalieren anders als BizTalk. Was mit 100 Messages/Minute funktioniert, kann bei 10.000 überraschen.
+
+## Fazit
+
+Eine BizTalk-zu-Azure-Migration ist kein Lift-and-Shift, sondern eine Architekturentscheidung. Wer sie als reine technische Übung betrachtet, scheitert. Wer sie als Chance zur Modernisierung nutzt, gewinnt langfristig.
